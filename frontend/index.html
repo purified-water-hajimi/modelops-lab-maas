@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ModelOps Lab · MaaS 模型治理与可用性实验台</title>
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --card2: #0b1220; --border: #334155;
+      --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; --ok: #22c55e;
+      --warn: #f59e0b; --err: #ef4444; --pink: #fb7185;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 14px 24px; background: #0b1220; border-bottom: 1px solid var(--border); }
+    header h1 { margin: 0; font-size: 18px; letter-spacing: 0.3px; }
+    header .sub { font-size: 12px; color: var(--muted); }
+    .tabs { display: flex; gap: 8px; padding: 12px 24px; background: #131c31; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+    .tab { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; font-size: 13px; }
+    .tab.active { background: var(--accent); color: #0b1220; font-weight: 700; border-color: var(--accent); }
+    main { max-width: 1280px; margin: 0 auto; padding: 20px 24px 48px; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 18px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .card h3 { margin: 0 0 10px; font-size: 15px; color: #f8fafc; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .btn { padding: 8px 14px; border-radius: 8px; border: none; background: var(--accent); color: #0b1220; font-weight: 600; cursor: pointer; font-size: 13px; }
+    .btn:hover { opacity: 0.9; }
+    .btn.sec { background: #334155; color: var(--text); }
+    .btn.warn { background: var(--warn); color: #0b1220; }
+    .btn.err { background: var(--err); color: #fff; }
+    .btn.ok { background: var(--ok); color: #0b1220; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .b-ok { background: rgba(34,197,94,0.18); color: #4ade80; }
+    .b-warn { background: rgba(245,158,11,0.18); color: #fbbf24; }
+    .b-err { background: rgba(239,68,68,0.18); color: #f87171; }
+    .b-info { background: rgba(56,189,248,0.18); color: #7dd3fc; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    pre { background: var(--card2); border: 1px solid var(--border); padding: 12px; border-radius: 8px; overflow: auto; font-size: 12px; max-height: 360px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    input, select { background: var(--card2); border: 1px solid var(--border); color: var(--text); padding: 6px 10px; border-radius: 6px; font-size: 13px; }
+    .kpi { font-size: 24px; font-weight: 800; margin: 4px 0; }
+    a.link { color: var(--accent); text-decoration: none; cursor: pointer; }
+    a.link:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>ModelOps Lab · MaaS 模型治理与可用性实验台</h1>
+      <div class="sub">多租户场景：弹幕审核（在线高优） &amp; 投稿摘要（批量低优） | 离线确定性引擎 · 预留 OpenAI/Gemini/MiniMax 适配</div>
+    </div>
+    <div class="row">
+      <input id="admin-key" type="password" value="admin-modelops-demo-001" placeholder="Admin Key" style="width:190px;" />
+      <button class="btn sec" id="btn-refresh">刷新状态</button>
+      <button class="btn warn" id="btn-reset">重置限流/熔断</button>
+    </div>
+  </header>
+
+  <nav class="tabs" id="nav-tabs">
+    <button class="tab active" data-tab="overview">1. 总览与一键演练</button>
+    <button class="tab" data-tab="models">2. 模型与版本治理</button>
+    <button class="tab" data-tab="nodes">3. 资源池与故障注入</button>
+    <button class="tab" data-tab="tenants">4. 租户权限与配额</button>
+    <button class="tab" data-tab="slo">5. SLO 评测与 Trace 排障</button>
+  </nav>
+
+  <main>
+    <section id="tab-overview" class="panel active">
+      <div class="grid">
+        <div class="card">
+          <h3>演练一：主备 Failover + 熔断半开恢复</h3>
+          <p class="muted">主节点注入 503 → 前 2 次首包前切备 → 熔断 OPEN 期间 0 次打主节点 → 冷却后单探针恢复 + 流中断不切备验证。</p>
+          <button class="btn" id="btn-sc1">一键执行演练一</button>
+        </div>
+        <div class="card">
+          <h3>演练二：多租户配额 + 3 槽位防抢占</h3>
+          <p class="muted">12 RPM 限流、1,200 TPM 原子预占、批量占满 2 槽时在线保留 1 槽畅通、越权模型返回 403 且 0 上游调用。</p>
+          <button class="btn" id="btn-sc2">一键执行演练二</button>
+        </div>
+        <div class="card">
+          <h3>演练三：100 条流量 A/B 回放与 SLO 报表</h3>
+          <p class="muted">固定 100 条混合请求 + 10 处主节点故障，对比单主 (90/100) vs 主备 (100/100) 的可用率、TTFT P95、TP99 与 Token 成本。</p>
+          <button class="btn ok" id="btn-sc3">一键执行演练三</button>
+        </div>
+      </div>
+
+      <div class="card" id="scenario-output-card" style="display:none; margin-bottom:18px;">
+        <div class="row" style="justify-content:space-between;">
+          <h3 id="scenario-title">演练结果</h3>
+          <div id="scenario-actions"></div>
+        </div>
+        <div id="scenario-badges" class="row" style="margin-bottom:10px;"></div>
+        <pre id="scenario-json"></pre>
+      </div>
+
+      <div class="card">
+        <h3>在线推理试调台（/v1/chat/completions）</h3>
+        <div class="row" style="margin-bottom:10px;">
+          <select id="play-key">
+            <option value="sk-danmaku-online-001">租户：弹幕审核（在线高优）</option>
+            <option value="sk-summary-batch-002">租户：投稿摘要（批量低优）</option>
+          </select>
+          <select id="play-alias">
+            <option value="danmaku-guard">模型别名：danmaku-guard</option>
+            <option value="video-summary">模型别名：video-summary</option>
+          </select>
+          <input id="play-prompt" style="flex:1; min-width:240px;" value="弹幕内容：前方高能，UP主讲得太清楚了！" />
+          <label class="muted"><input type="checkbox" id="play-failover" checked /> 开启主备 Failover</label>
+          <button class="btn" id="btn-play">发送请求</button>
+        </div>
+        <pre id="play-out">点击「发送请求」查看真实网关路由、TTFT、Token 成本与上游尝试明细...</pre>
+      </div>
+    </section>
+
+    <section id="tab-models" class="panel">
+      <div class="card" style="margin-bottom:16px;">
+        <h3>服务别名路由与一键回滚</h3>
+        <table id="alias-table"></table>
+      </div>
+      <div class="card" style="margin-bottom:16px;">
+        <h3>模型版本全生命周期（草稿 → 探针验证 → 发布 → 下线）</h3>
+        <table id="model-table"></table>
+      </div>
+      <div class="card">
+        <h3>近期配置变更审计日志</h3>
+        <table id="audit-table"></table>
+      </div>
+    </section>
+
+    <section id="tab-nodes" class="panel">
+      <div class="grid" id="pool-kpis"></div>
+      <div class="card">
+        <h3>算力节点健康、熔断状态与故障注入开关</h3>
+        <table id="node-table"></table>
+      </div>
+    </section>
+
+    <section id="tab-tenants" class="panel">
+      <div class="card">
+        <h3>多租户权限、RPM / TPM 滑动窗口配额与并发槽位隔离</h3>
+        <table id="tenant-table"></table>
+      </div>
+    </section>
+
+    <section id="tab-slo" class="panel">
+      <div class="card" style="margin-bottom:16px;">
+        <h3>历史演练与 A/B 回放报表（支持导出可复算 CSV）</h3>
+        <table id="replay-table"></table>
+      </div>
+      <div class="card" style="margin-bottom:16px;">
+        <h3>请求 Trace 反查（点击下方任意 request_id 展开逐次上游尝试）</h3>
+        <div class="row" style="margin-bottom:10px;">
+          <input id="trace-input" placeholder="输入 request_id" style="width:260px;" />
+          <button class="btn" id="btn-trace">查询 Trace</button>
+        </div>
+        <pre id="trace-detail">等待选择请求...</pre>
+      </div>
+      <div class="card">
+        <h3>最近 30 条网关请求明细</h3>
+        <table id="req-table"></table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    function mk(tag, cls, txt) {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (txt !== undefined && txt !== null) n.textContent = String(txt);
+      return n;
+    }
+
+    function mkBadge(cls, txt) {
+      return mk('span', 'badge ' + cls, txt);
+    }
+
+    function mkBtn(cls, txt, onClick, disabled) {
+      const b = mk('button', 'btn ' + cls, txt);
+      if (disabled) b.disabled = true;
+      b.addEventListener('click', onClick);
+      return b;
+    }
+
+    function mkHead(cols) {
+      const tr = mk('tr');
+      for (const c of cols) tr.appendChild(mk('th', '', c));
+      return tr;
+    }
+
+    function setTable(id, headCols, rows) {
+      const tbl = document.getElementById(id);
+      tbl.replaceChildren(mkHead(headCols), ...rows);
+    }
+
+    function switchTab(id) {
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === id));
+      document.getElementById('tab-' + id).classList.add('active');
+    }
+
+    async function api(url, opts = {}) {
+      const hdrs = Object.assign({}, opts.headers || {});
+      if (url.startsWith('/api/')) {
+        hdrs['X-Admin-Key'] = document.getElementById('admin-key').value.trim();
+      }
+      const r = await fetch(url, Object.assign({}, opts, { headers: hdrs }));
+      const txt = await r.text();
+      let data = txt;
+      try { data = JSON.parse(txt); } catch {}
+      return { status: r.status, data };
+    }
+
+    async function downloadCsv(runId) {
+      const r = await fetch('/api/replays/' + encodeURIComponent(runId) + '/csv', {
+        headers: { 'X-Admin-Key': document.getElementById('admin-key').value.trim() },
+      });
+      if (!r.ok) { alert('导出失败: ' + r.status); return; }
+      const blob = await r.blob();
+      const u = URL.createObjectURL(blob);
+      const a = mk('a');
+      a.href = u;
+      a.download = runId + '_slo_report.csv';
+      a.click();
+      URL.revokeObjectURL(u);
+    }
+
+    async function refreshAll() {
+      const { status, data } = await api('/api/overview');
+      if (status !== 200) {
+        alert('加载失败 (' + status + '): ' + JSON.stringify(data));
+        return;
+      }
+      renderAliases(data.aliases, data.models);
+      renderModels(data.models);
+      renderAudits(data.audit_logs);
+      renderNodes(data.runtime);
+      renderTenants(data.tenants, data.runtime.tenants);
+      renderReplays(data.replay_runs);
+      renderRequests(data.recent_requests);
+    }
+
+    function renderAliases(aliases, models) {
+      const pubVers = models.filter(m => m.status === 'published').map(m => m.version_id);
+      const rows = aliases.map(a => {
+        const tr = mk('tr');
+        const tdName = mk('td'); tdName.appendChild(mk('b', '', a.alias_name));
+        const tdAct = mk('td'); tdAct.appendChild(mkBadge('b-ok', a.active_version));
+        const tdPrev = mk('td', 'muted', a.previous_version || '-');
+        const tdFb = mk('td', 'muted', a.fallback_version || '-');
+        const tdOp = mk('td', 'row');
+        const sel = mk('select');
+        for (const v of pubVers) {
+          const opt = mk('option', '', v);
+          opt.value = v;
+          if (v === a.active_version) opt.selected = true;
+          sel.appendChild(opt);
+        }
+        tdOp.append(
+          sel,
+          mkBtn('sec', '切换', () => switchAlias(a.alias_name, sel.value)),
+          mkBtn('warn', '回滚', () => rollbackAlias(a.alias_name), !a.previous_version)
+        );
+        tr.append(tdName, tdAct, tdPrev, tdFb, tdOp);
+        return tr;
+      });
+      setTable('alias-table', ['服务别名', '当前生效版本', '上一版本', '降级版本', '切换 / 回滚'], rows);
+    }
+
+    function renderModels(models) {
+      const rows = models.map(m => {
+        const tr = mk('tr');
+        const tdId = mk('td'); tdId.appendChild(mk('b', '', m.version_id));
+        const stCls = m.status === 'published' ? 'b-ok' : (m.status === 'draft' ? 'b-warn' : 'b-err');
+        const tdSt = mk('td'); tdSt.appendChild(mkBadge(stCls, m.status));
+        const tdPr = mk('td');
+        tdPr.append(
+          mkBadge(m.probe_passed ? 'b-ok' : 'b-warn', m.probe_passed ? '通过' : '未验'),
+          mk('span', 'muted', ' ' + m.probe_note)
+        );
+        const tdOp = mk('td', 'row');
+        tdOp.append(
+          mkBtn('sec', '探针验证', () => probeModel(m.version_id)),
+          mkBtn('ok', '发布', () => publishModel(m.version_id))
+        );
+        tr.append(
+          tdId,
+          mk('td', '', m.model_family),
+          mk('td', '', m.spec_tier),
+          tdSt,
+          tdPr,
+          mk('td', '', '¥' + m.input_price_per_1k + ' / ¥' + m.output_price_per_1k),
+          tdOp
+        );
+        return tr;
+      });
+      setTable('model-table', ['版本 ID', '模型家族', '规格', '状态', '探针验收', '模拟单价 (入/出 per 1k)', '操作'], rows);
+    }
+
+    function renderAudits(audits) {
+      const rows = audits.map(a => {
+        const tr = mk('tr');
+        const tdAct = mk('td'); tdAct.appendChild(mkBadge('b-info', a.action));
+        tr.append(
+          mk('td', 'muted', a.created_at),
+          mk('td', '', a.actor),
+          tdAct,
+          mk('td', '', a.target),
+          mk('td', 'muted', JSON.stringify(a.detail))
+        );
+        return tr;
+      });
+      setTable('audit-table', ['时间', '操作人', '动作', '目标', '详情'], rows);
+    }
+
+    function renderNodes(rt) {
+      const kpis = document.getElementById('pool-kpis');
+      const cards = [
+        ['共享推理池总并发槽', rt.active_total_slots + ' / ' + rt.total_pool_slots, '在线弹幕审核保留 1 槽，批量上限 2 槽'],
+        ['熔断阈值 / 冷却时间', rt.failure_threshold + ' 次 / ' + rt.cooldown_sec + 's', 'Envoy 风格逐节点连续失败摘除'],
+        ['首包超时预算 (TTFT)', rt.ttft_timeout_ms + ' ms', '首包前自动切备，首包后断流绝不切备'],
+      ].map(([t, v, s]) => {
+        const c = mk('div', 'card');
+        c.append(mk('div', 'muted', t), mk('div', 'kpi', v), mk('div', 'muted', s));
+        return c;
+      });
+      kpis.replaceChildren(...cards);
+
+      const rows = Object.entries(rt.nodes).map(([nid, n]) => {
+        const tr = mk('tr');
+        const tdId = mk('td'); tdId.appendChild(mk('b', '', nid));
+        const cls = n.circuit_state === 'CLOSED' ? 'b-ok' : (n.circuit_state === 'OPEN' ? 'b-err' : 'b-warn');
+        const tdSt = mk('td');
+        tdSt.append(mkBadge(cls, n.circuit_state), mk('span', '', ' (连败 ' + n.consecutive_failures + ')'));
+        const tdFl = mk('td', 'row');
+        const mkChk = (lbl, val, field) => {
+          const lb = mk('label');
+          const cb = mk('input');
+          cb.type = 'checkbox';
+          cb.checked = !!val;
+          cb.addEventListener('change', () => {
+            const next = {
+              f503: field === 'f503' ? cb.checked : !!n.inject_503,
+              fto: field === 'fto' ? cb.checked : !!n.inject_ttft_timeout,
+              fmid: field === 'fmid' ? cb.checked : !!n.inject_midstream_drop,
+            };
+            toggleFault(nid, next.f503, next.fto, next.fmid);
+          });
+          lb.append(cb, mk('span', '', ' ' + lbl));
+          return lb;
+        };
+        tdFl.append(
+          mkChk('503', n.inject_503, 'f503'),
+          mkChk('TTFT超时', n.inject_ttft_timeout, 'fto'),
+          mkChk('流中断', n.inject_midstream_drop, 'fmid')
+        );
+        tr.append(
+          tdId,
+          mk('td', '', n.version_id),
+          mk('td', '', n.role),
+          tdSt,
+          mk('td', '', n.total_calls + ' / ' + n.total_failures),
+          tdFl
+        );
+        return tr;
+      });
+      setTable('node-table', ['节点 ID', '绑定版本', '角色', '熔断状态', '累计调用/失败', '故障注入（503 / 超时 / 流中断）'], rows);
+    }
+
+    function renderTenants(tenants, usageMap) {
+      const rows = tenants.map(t => {
+        const u = usageMap[t.tenant_id] || {};
+        const tr = mk('tr');
+        const tdT = mk('td');
+        tdT.append(mk('b', '', t.display_name), mk('div', 'muted', t.tenant_id));
+        const tdP = mk('td');
+        tdP.appendChild(mkBadge(t.priority_tier === 'online' ? 'b-ok' : 'b-info', t.priority_tier));
+        const tdRpm = mk('td');
+        tdRpm.append(mk('span', '', (u.rpm_used || 0) + ' / '), mk('b', '', t.rpm_limit));
+        const tdTpm = mk('td');
+        tdTpm.append(mk('span', '', (u.tpm_used || 0) + ' / '), mk('b', '', t.tpm_limit));
+        tr.append(
+          tdT,
+          tdP,
+          mk('td', 'muted', t.key_prefix),
+          mk('td', '', t.allowed_aliases.join(', ')),
+          tdRpm,
+          tdTpm,
+          mk('td', '', (u.active_concurrency || 0) + ' / ' + t.max_concurrency + ' / 保留 ' + t.reserved_slots)
+        );
+        return tr;
+      });
+      setTable('tenant-table', ['租户', '优先级', 'Key 前缀', '授权模型', 'RPM (已用/上限)', 'TPM (已用/上限)', '并发槽 (占/限/保)'], rows);
+    }
+
+    function renderReplays(runs) {
+      const rows = runs.map(r => {
+        const s = r.summary || {};
+        let brief = '';
+        if (s.strategy_a && s.strategy_b) {
+          brief = 'A单主: ' + s.strategy_a.availability_pct + '% (¥' + s.strategy_a.total_cost_rmb + ') → B主备: ' +
+            s.strategy_b.availability_pct + '% (¥' + s.strategy_b.total_cost_rmb + '), TTFT P95=' +
+            s.strategy_b.ttft_p95_ms + 'ms, TP99=' + s.strategy_b.tp99_e2e_ms + 'ms';
+        } else {
+          brief = Object.entries(s.checks || {}).map(([k, v]) => k + ':' + (v ? 'OK' : 'FAIL')).join(' | ');
+        }
+        const tr = mk('tr');
+        const tdId = mk('td'); tdId.appendChild(mk('b', '', r.run_id));
+        const tdRes = mk('td'); tdRes.appendChild(mkBadge(s.all_passed ? 'b-ok' : 'b-err', s.all_passed ? 'ALL PASS' : 'FAILED'));
+        const tdCsv = mk('td');
+        const lnk = mk('a', 'link', '下载 CSV');
+        lnk.addEventListener('click', () => downloadCsv(r.run_id));
+        tdCsv.appendChild(lnk);
+        tr.append(tdId, mk('td', '', r.scenario_name), tdRes, mk('td', 'muted', brief), tdCsv);
+        return tr;
+      });
+      setTable('replay-table', ['Run ID', '场景', '结果', '核心摘要', '导出'], rows);
+    }
+
+    function renderRequests(reqs) {
+      const rows = reqs.map(r => {
+        const cls = r.status === 'success' ? 'b-ok' : (r.status.startsWith('rejected') ? 'b-warn' : 'b-err');
+        const tr = mk('tr');
+        const tdId = mk('td');
+        const lnk = mk('a', 'link', r.request_id);
+        lnk.addEventListener('click', () => lookupTrace(r.request_id));
+        tdId.appendChild(lnk);
+        const tdAl = mk('td');
+        tdAl.append(mk('span', '', r.alias_name + ' '), mk('span', 'muted', r.resolved_version));
+        const tdSt = mk('td');
+        tdSt.append(mkBadge(cls, r.status), mk('span', 'muted', ' ' + r.error_code));
+        const tdFo = mk('td');
+        if (r.failover_triggered) tdFo.appendChild(mkBadge('b-warn', '是'));
+        else tdFo.textContent = '-';
+        tr.append(
+          tdId,
+          mk('td', '', r.tenant_id),
+          tdAl,
+          tdSt,
+          mk('td', '', r.final_node_id || '-'),
+          tdFo,
+          mk('td', '', (r.ttft_ms ?? '-') + ' / ' + r.e2e_ms),
+          mk('td', '', '¥' + r.total_cost_rmb)
+        );
+        return tr;
+      });
+      setTable('req-table', ['request_id', '租户', '别名/版本', '状态', '最终节点', '切备', 'TTFT / E2E (ms)', '成本 (¥)'], rows);
+    }
+
+    async function runScenario(num) {
+      const btn = document.getElementById('btn-sc' + num);
+      btn.disabled = true;
+      btn.textContent = '执行中...';
+      try {
+        const { data } = await api('/api/scenarios/' + num, { method: 'POST' });
+        document.getElementById('scenario-output-card').style.display = 'block';
+        document.getElementById('scenario-title').textContent = '演练 ' + num + ' 结果：' + data.scenario;
+        const badges = Object.entries(data.checks || {}).map(([k, v]) =>
+          mkBadge(v ? 'b-ok' : 'b-err', (v ? 'PASS' : 'FAIL') + ' · ' + k)
+        );
+        document.getElementById('scenario-badges').replaceChildren(...badges);
+        const actEl = document.getElementById('scenario-actions');
+        if (data.csv_export_url) {
+          actEl.replaceChildren(mkBtn('ok', '导出可复算 CSV', () => downloadCsv(data.run_id)));
+        } else {
+          actEl.replaceChildren();
+        }
+        document.getElementById('scenario-json').textContent = JSON.stringify(data, null, 2);
+        await refreshAll();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '一键执行演练' + ['', '一', '二', '三'][num];
+      }
+    }
+
+    async function sendPlayground() {
+      const key = document.getElementById('play-key').value;
+      const model = document.getElementById('play-alias').value;
+      const prompt = document.getElementById('play-prompt').value;
+      const enable_failover = document.getElementById('play-failover').checked;
+      const res = await api('/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-API-Key': key },
+        body: JSON.stringify({ model, prompt, enable_failover }),
+      });
+      document.getElementById('play-out').textContent = 'HTTP ' + res.status + '\n' + JSON.stringify(res.data, null, 2);
+      await refreshAll();
+    }
+
+    async function probeModel(vid) { await api('/api/models/' + encodeURIComponent(vid) + '/probe', { method: 'POST' }); await refreshAll(); }
+    async function publishModel(vid) { const r = await api('/api/models/' + encodeURIComponent(vid) + '/publish', { method: 'POST' }); if (r.status !== 200) alert(JSON.stringify(r.data)); await refreshAll(); }
+    async function switchAlias(alias, target_version) {
+      await api('/api/aliases/' + encodeURIComponent(alias) + '/switch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target_version }) });
+      await refreshAll();
+    }
+    async function rollbackAlias(alias) { await api('/api/aliases/' + encodeURIComponent(alias) + '/rollback', { method: 'POST' }); await refreshAll(); }
+    async function toggleFault(nid, f503, fto, fmid) {
+      await api('/api/nodes/' + encodeURIComponent(nid) + '/faults', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ inject_503: !!f503, inject_ttft_timeout: !!fto, inject_midstream_drop: !!fmid }),
+      });
+      await refreshAll();
+    }
+    async function resetRuntime() {
+      const r = await api('/api/runtime/reset', { method: 'POST' });
+      if (r.status !== 200) alert('重置被拒 (' + r.status + '): ' + JSON.stringify(r.data));
+      await refreshAll();
+    }
+    async function lookupTrace(rid) {
+      const id = rid || document.getElementById('trace-input').value.trim();
+      if (!id) return;
+      document.getElementById('trace-input').value = id;
+      const res = await api('/api/requests/' + encodeURIComponent(id));
+      document.getElementById('trace-detail').textContent = JSON.stringify(res.data, null, 2);
+      switchTab('slo');
+    }
+
+    document.getElementById('btn-refresh').addEventListener('click', refreshAll);
+    document.getElementById('btn-reset').addEventListener('click', resetRuntime);
+    document.getElementById('btn-sc1').addEventListener('click', () => runScenario(1));
+    document.getElementById('btn-sc2').addEventListener('click', () => runScenario(2));
+    document.getElementById('btn-sc3').addEventListener('click', () => runScenario(3));
+    document.getElementById('btn-play').addEventListener('click', sendPlayground);
+    document.getElementById('btn-trace').addEventListener('click', () => lookupTrace());
+    document.querySelectorAll('#nav-tabs .tab').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    refreshAll();
+  </script>
+</body>
+</html>
